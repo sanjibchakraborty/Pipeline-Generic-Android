@@ -1,0 +1,41 @@
+---
+description: Git setup for Android / Gradle repos — init, main branch, .gitignore, first commit, remote
+alwaysApply: false
+---
+
+# Git bootstrap (Android / Gradle)
+
+## When to apply
+
+Repo has Android sources and either no `.git` or the user asked to “set up git”.
+
+## Steps
+
+0. **Ask upfront for the clone URL** (or skip): Prompt for the **HTTPS or SSH** URL of an **empty** remote—or **skip**. **You** add the remote and push after the first commit (see **Remote**); do not leave `git remote` / `git push` as manual-only unless push failed and they prefer to fix auth locally.
+
+1. `git init` at repository root (Gradle root next to **`settings.gradle.kts`**, not only inside **`app/`**).
+2. `git branch -M main`.
+3. Add **`.gitignore`** before first commit. Minimum for Android / Gradle:
+
+- `.gradle/`, **`local.properties`**, **`build/`**, **`**/build/`**
+- `.idea/` (optional team policy), `*.iml`, `.DS_Store`
+- `Reports/` if you run code-health scripts locally
+- `*.apk`, `*.aab` (optional; some teams commit debug APKs—default is ignore)
+
+4. `git add -A`, commit with a clear message.
+5. **Never commit**: **`local.properties`** (SDK path), keystores unless the team explicitly versions them (prefer secrets + CI).
+
+## Remote (agent-automated)
+
+After the first commit on `main` (or current branch), if the developer provided a URL:
+
+- `git remote add origin <url>` if `origin` is absent, else `git remote set-url origin <url>` if the URL changed.
+- `git push -u origin "$(git branch --show-current)"`.
+
+**Developer minimal steps:** create an empty repo on the host → paste the clone URL in Cursor → you run the commands. If push fails, help with auth, then retry.
+
+**Pipeline template:** **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`**, **`SETUP_ANDROID_DEVOPS_KIT.md`**, **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`**.
+
+## Non-Android repos
+
+Replace Android-specific ignores with stack-specific entries; keep the same init / branch / remote flow.

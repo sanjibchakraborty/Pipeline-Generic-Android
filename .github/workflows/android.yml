@@ -1,0 +1,43 @@
+# Assembler: triggers + job DAG. Per-job steps live in android-job-*.yml (workflow_call).
+
+name: Android CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-format:
+    uses: ./.github/workflows/android-job-lint.yml
+
+  security-sast-and-deps:
+    uses: ./.github/workflows/android-job-security.yml
+    secrets: inherit
+
+  debug-apk:
+    needs: [lint-and-format, security-sast-and-deps]
+    uses: ./.github/workflows/android-job-debug-apk.yml
+
+  test-and-coverage:
+    needs: [lint-and-format, security-sast-and-deps]
+    uses: ./.github/workflows/android-job-test.yml
+    with:
+      coverage_threshold_percent: "80"
+
+  bundle-release:
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+    needs:
+      - lint-and-format
+      - security-sast-and-deps
+      - test-and-coverage
+      - debug-apk
+    uses: ./.github/workflows/android-release.yml

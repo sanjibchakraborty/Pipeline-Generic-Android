@@ -1,0 +1,32 @@
+---
+description: Android DevOps — Pipeline-Generic-Android template prompts, SETUP_ANDROID_DEVOPS_KIT.md, CURSOR_ANDROID_DEVOPS_REUSE.md, apply by repo URL
+alwaysApply: false
+---
+
+# Reuse Pipeline-Generic-Android as a template (any Gradle Android repo)
+
+**This repository is the canonical Android template** (or a fork). Prefer **copying infrastructure from here** over duplicating nested kit folders. Include **`.semgrep/`** with **`.github/`** — **`android-job-security.yml`** loads those rule files.
+
+## Human + agent entry points
+
+| Situation | File to use |
+|-----------|-------------|
+| Template files **not** yet in the app; I have a **local path** to Pipeline-Generic-Android and maybe an **empty remote URL** | Root **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`** — paste into Agent; fill **TEMPLATE_ROOT** and **TARGET_REMOTE_URL** (or say skip). |
+| Workflows already merged; need **discovery + substitutions** + Git | **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** through **`END BOOTSTRAP`**. |
+| Routing table, file manifest, “I only have a repo URL” | **`CURSOR_ANDROID_DEVOPS_REUSE.md`**. |
+| Step-by-step copy commands (`rsync`) | **`SETUP_ANDROID_DEVOPS_KIT.md`**. |
+
+## Repo URL workflow (agent)
+
+- **App clone URL:** Clone the app into the workspace if needed, then run **apply template** or **bootstrap** from the app root.
+- **Empty remote:** When they paste **HTTPS or SSH**, run **`git remote add` / `set-url` + `git push -u`** per **`android-devops-remote-agent-must-push.mdc`** after commits exist.
+
+## Single root workflows tree
+
+Keep **one** **`.github/workflows/`** at the repository root. Remove any obsolete nested copy after merging.
+
+## If prompt files are missing
+
+Run **`android-devops-agent-playbook.mdc`** and **`github-actions-android-ci.mdc`** with substitutions from **`app/build.gradle.kts`** and **`settings.gradle.kts`**.
+
+**Authoritative layout:** orchestrator **`android.yml`**, reusable jobs **`android-job-*.yml`**, release **`android-release.yml`**.

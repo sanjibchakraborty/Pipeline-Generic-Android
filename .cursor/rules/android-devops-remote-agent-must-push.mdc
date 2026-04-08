@@ -1,0 +1,24 @@
+---
+description: Android DevOps kit — agent runs git remote + push when URL is given; do not hand off remote as developer-only work
+alwaysApply: true
+---
+
+# Android DevOps — remote is agent work (not a “you still do this” item)
+
+This repo uses the Android DevOps Cursor kit (`android-devops-agent-playbook.mdc`). Obey it for full ordering.
+
+**When the developer pastes a Git remote clone URL** (HTTPS or SSH) during Git or CI bootstrap:
+
+- You **must** run `git remote add origin <url>` or `git remote set-url origin <url>` and `git push -u origin "$(git branch --show-current)"` (or equivalent) **in the integrated terminal** for this workspace—**before** you treat Git setup as finished.
+- **Do not** tell them that adding the remote and pushing is “not done by the agent,” “you still do this,” or a manual follow-up **if you have shell access and they gave a URL**. You do it; only **auth failures** after a real attempt justify asking them to fix credentials and ask you to **retry**.
+
+**If they have not pasted a URL yet:**
+
+- **Ask once** for the empty repo’s clone URL and state you will run add + push when they paste it—or accept **skip remote**.
+- **Do not** replace that with a copy-paste-only `git remote` / `git push` checklist as the default handoff.
+
+**Keep topics separate in handoffs:** Git remote/push (agent when URL exists) vs **Google Play / release keystore / service account secrets** (developer configures in repo settings and Gradle—see **`README.md`** and **`.github/workflows/android-release.yml`** / **`android.yml`**). Never merge those into one “you still must…” line that sounds like **both** are manual Git steps.
+
+**No duplicate kit folder:** If a nested **`android-devops-cursor-kit/`** (or similar) exists next to root **`.github/workflows/`**, **delete** the nested directory after root files are authoritative—root is canonical.
+
+**Prompt files:** Developers may paste **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`** or **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** with a **repo URL**; when that URL is the app’s empty remote, still run **`git remote` + `git push`** in this workspace after commits exist.

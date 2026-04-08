@@ -1,0 +1,64 @@
+---
+description: Agent playbook — ordered steps for Git + GitHub Actions Android CI + APK/AAB artifacts on Gradle projects
+alwaysApply: false
+---
+
+# Android DevOps playbook (agent order)
+
+When the user asks to set up **Git**, **CI/CD**, **GitHub Actions**, or **pipeline** for an **Android** app (new or existing), run this sequence without skipping validation steps.
+
+## 0. Reuse across repos (humans + Cursor)
+
+- **Canonical template:** **Pipeline-Generic-Android** (this repo or a fork). Copy **infrastructure only** from a local clone—see **`SETUP_ANDROID_DEVOPS_KIT.md`** for `rsync` paths. **Do not** overwrite the target app’s **`app/src`** unless the goal is to replace sources with this sample.
+- **Single Agent message (copy + wire + optional push):** developer pastes **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`** with **TEMPLATE_ROOT** = absolute path to Pipeline-Generic-Android and **TARGET_REMOTE_URL** = empty app remote (HTTPS/SSH) or skip.
+- **Files already in the app repo:** developer pastes **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** (through **`END BOOTSTRAP`**) so you substitute **`applicationId`**, module paths, artifact names, and **`hashFiles`** across workflows, **`config/detekt`**, and code-health scripts.
+- **Flat manifest + “I only have a URL” routing:** **`CURSOR_ANDROID_DEVOPS_REUSE.md`**.
+- **Single `.github/` tree:** GitHub Actions only loads **`.github/` at the repository root**. Do not leave a duplicate nested kit folder next to root workflows—merge once, then delete the nested copy if it existed.
+- **This reference repo:** orchestrator **`android.yml`** and reusable **`android-job-*.yml`** + **`android-release.yml`** — see **`github-actions-android-ci.mdc`**.
+
+## 1. Discover
+
+- Locate **`settings.gradle.kts`** / **`settings.gradle`**, **`app/build.gradle.kts`** (or **`build.gradle`**).
+- Record **`applicationId`**, **`namespace`**, **`compileSdk` / `minSdk`**, module name (usually **`app`**), Kotlin source roots under **`app/src`**.
+
+## 2. Remote repository — automate (developer only supplies the URL)
+
+Same expectations as the iOS template: when a **clone URL** is provided and commits exist, **you** run **`git remote add` / `set-url` + `git push -u`** in the integrated terminal. **Ask once** if no URL; accept **skip remote**. On auth failure, diagnose and offer **retry**. Do not hand off remote setup as “manual only” when you have shell access and a URL.
+
+See **`android-devops-remote-agent-must-push.mdc`**.
+
+## 3. Git (local)
+
+- If no `.git`: init at repo root, **`git branch -M main`**, Android **`.gitignore`** (see **`git-android-bootstrap.mdc`**), initial commit.
+- After the first commit, perform §2 when a URL was provided in session.
+
+## 4. CI workflow
+
+- **`.github/workflows/android.yml`** — orchestrator.
+- Reusable: **`android-job-lint.yml`**, **`android-job-security.yml`**, **`android-job-debug-apk.yml`**, **`android-job-test.yml`**, **`android-release.yml`**.
+- Standalone: **`android-code-health.yml`**, **`codeql-android.yml`**, **`.github/dependabot.yml`**.
+- Details: **`github-actions-android-ci.mdc`**.
+
+**Greenfield / merged kit:** align **`applicationId`**, Gradle paths, artifact names, **`hashFiles`**, JaCoCo exclusions if the entry activity is not named like **`MainActivity`**.
+
+## 4b. Release / Play Console
+
+- This template’s **`android-release.yml`** produces a signed **AAB** using the **debug keystore** configuration in Gradle—no repo secrets required for CI.
+- **Play upload**, **release keystores**, and **service accounts** are **developer-owned** secrets and signing config—documented in **`README.md`**. Do not conflate with Git remote/push.
+
+## 5. After green CI
+
+- Debug **APK** download → install on emulator/device (see **`android-ci-artifact-apk.mdc`**).
+
+## 5b. Handoff wording — Git remote vs Play/signing
+
+- **Git remote + push** = agent when URL exists.
+- **Play / release signing** = repo settings and Gradle changes the developer controls—keep separate in the handoff.
+
+## Out of scope unless requested
+
+- Do not configure Play Console or upload AABs on the user’s behalf without the credentials and workflow steps they expect.
+
+## Reuse on another project
+
+- From the **target app** root follow **`SETUP_ANDROID_DEVOPS_KIT.md`**. Paste **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`** or **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** per **`android-devops-reuse-prompts.mdc`**.

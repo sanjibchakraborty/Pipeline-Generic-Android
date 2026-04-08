@@ -1,0 +1,44 @@
+================================================================================
+COPY FROM THE NEXT LINE THROUGH "END BOOTSTRAP" — Paste into Cursor (Agent)
+Repository root must be the TARGET Android app (pipeline files already merged).
+No need to edit this file before copying.
+================================================================================
+
+Bootstrap Android DevOps for this repository.
+
+Source of truth: `.cursor/rules/android-devops-agent-playbook.mdc` and `.cursor/rules/github-actions-android-ci.mdc`.
+
+Pre-check: Ensure **`.semgrep/`** is present at repo root (`mobile.yml`, `ci.yml`, `sentinel.yml`) so `android-job-security.yml` Semgrep succeeds; copy from Pipeline-Generic-Android if missing. Only **root** `.github/workflows/` should define CI—remove any duplicate nested kit folder after merge.
+
+1) Git — If no `.git`: init, branch `main`, `.gitignore` per `git-android-bootstrap.mdc` plus append any missing lines from `GITIGNORE_APPEND.txt` (`Reports/`, `.gradle/`, `local.properties`, `build/`). After the first commit, ask for my empty remote clone URL (HTTPS or SSH) and run `git remote add` / `set-url` + `git push -u origin "$(git branch --show-current)"` yourself unless I say skip remote.
+
+2) Discovery — Read `settings.gradle.kts` (or `settings.gradle`) and `app/build.gradle.kts` (or the primary module’s Gradle file). Record: **`applicationId`**, **`namespace`**, module directory (usually **`app`**), **`minSdk`**, Kotlin source roots, main launcher activity class name (for JaCoCo excludes if it is not **`MainActivity`**).
+
+3) `android.yml` + reusable jobs — Replace every **`com.codeandtheory.pipelinegeneric`** string and **`PipelineGenericAndroid-*`** artifact name with this app’s real ids and naming. Align **`hashFiles(...)`** globs to our Gradle layout. Files to update together:
+   - `.github/workflows/android.yml` (inputs to `workflow_call` jobs if any)
+   - `.github/workflows/android-job-lint.yml`
+   - `.github/workflows/android-job-debug-apk.yml` (artifact name, APK path if module not `app`)
+   - `.github/workflows/android-job-test.yml` (coverage input; Gradle module path if needed)
+   - `.github/workflows/android-release.yml` (AAB path if module not `app`)
+   - `.github/workflows/android-code-health.yml` and `codeql-android.yml` if they reference old paths
+   Keep **`ubuntu-latest`**, **`setup-java`**, **`setup-android`**, Semgrep/TruffleHog/Snyk behavior, Debug APK upload path, JaCoCo gate behavior unless we explicitly go build-only.
+
+4) Gradle — If **`applicationId`** or module name changes, update **`app/build.gradle.kts`** (or equivalent), **`AndroidManifest.xml`**, and **`.github/scripts/`** path assumptions (`app/src` in tech-debt and security scans).
+
+5) detekt — Point **`config/detekt/detekt.yml`** at any project-specific rules; keep **`build.maxIssues`** policy consistent with the team.
+
+6) Tests — Ensure **`testDebugUnitTest`** runs on CI (default). If the project cannot run JVM unit tests yet, document a temporary CI change and lower or skip the JaCoCo gate with explicit owner approval.
+
+7) Handoff — Debug APK install: `android-ci-artifact-apk.mdc`. Release: Play / signing is developer-owned—do not bundle `git remote` with that; follow `android-devops-remote-agent-must-push.mdc`.
+
+END BOOTSTRAP
+
+================================================================================
+OPTIONAL — If the agent stopped early, copy from NEXT LINE through "END CONTINUE"
+================================================================================
+
+Continue Android DevOps bootstrap. Re-read `app/build.gradle.kts` and verify all **`com.codeandtheory.pipelinegeneric`** / **`PipelineGenericAndroid`** placeholders in workflows and scripts. Confirm every `.cursor/rules/*.mdc` is present. Say what you changed if tests are skipped or CI is build-only.
+
+END CONTINUE
+
+================================================================================

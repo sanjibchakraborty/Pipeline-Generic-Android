@@ -1,0 +1,38 @@
+---
+description: Install a downloaded GitHub Actions Debug APK — adb install and launch
+alwaysApply: false
+---
+
+# Run CI Debug APK locally
+
+## Problem
+
+`actions/upload-artifact` zips the **APK**. After download/unzip you get **`app-debug.apk`** (or the artifact root contains it). You need a **running emulator** or a **USB-debugging-enabled device** with **`adb`**.
+
+## Steps
+
+1. Download the workflow artifact (e.g. **`PipelineGenericAndroid-debug-apk`**) and unzip.
+2. Confirm the file path ends in **`.apk`** (e.g. **`app-debug.apk`**).
+3. Start an emulator (**Android Studio → Device Manager**) or connect a device; verify:
+
+   ```bash
+   adb devices
+   ```
+
+4. Install and launch (replace package id if you changed **`applicationId`**):
+
+   ```bash
+   adb install -r "/full/path/to/app-debug.apk"
+   adb shell monkey -p com.codeandtheory.pipelinegeneric -c android.intent.category.LAUNCHER 1
+   ```
+
+   **Package id** for this template: **`com.codeandtheory.pipelinegeneric`** (see **`app/build.gradle.kts`**).
+
+## Errors
+
+- **INSTALL_FAILED** — API level of device/emulator should be **≥ `minSdk`** from **`defaultConfig`**.
+- **device offline** — unlock the device, accept USB debugging, or cold-boot the emulator.
+
+## Release AAB
+
+The **AAB** from **`PipelineGenericAndroid-release-aab`** is for **Play Console** or **`bundletool`**, not direct **`adb install`**. Use **`bundletool build-apks`** + **`install-apks`** if you need to sideload from a bundle locally.

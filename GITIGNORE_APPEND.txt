@@ -1,0 +1,10 @@
+# --- Android DevOps / Pipeline-Generic-Android template (append if missing) ---
+.gradle/
+local.properties
+build/
+**/build/
+Reports/
+*.apk
+*.aab
+.idea/
+*.iml

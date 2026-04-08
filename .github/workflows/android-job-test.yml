@@ -1,0 +1,44 @@
+name: Android — tests & coverage
+
+on:
+  workflow_call:
+    inputs:
+      coverage_threshold_percent:
+        type: string
+        description: Minimum line coverage for non-UI sources (JaCoCo), 0–100
+        default: "80"
+
+jobs:
+  test-and-coverage:
+    name: Unit tests & JaCoCo gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Unit tests + JaCoCo report + coverage gate
+        env:
+          COVERAGE_THRESHOLD_PERCENT: ${{ inputs.coverage_threshold_percent }}
+        run: |
+          set -euo pipefail
+          dec="$(python3 -c "print(float('${COVERAGE_THRESHOLD_PERCENT}') / 100.0)")"
+          ./gradlew --no-daemon testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification \
+            -PcoverageLineMinimum="${dec}"

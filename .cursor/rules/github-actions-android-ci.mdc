@@ -1,0 +1,75 @@
+---
+description: GitHub Actions for Android — this repo’s reusable workflows, CI DAG, APK/AAB artifacts, code health, CodeQL
+globs: .github/workflows/**/*.yml,.github/dependabot.yml
+alwaysApply: false
+---
+
+# GitHub Actions — Android (this repository)
+
+Canonical paths are under **`.github/workflows/`**.
+
+## Orchestrator — `.github/workflows/android.yml`
+
+- **Triggers**: `push` / `pull_request` to **`main`** and **`master`**; **`workflow_dispatch`**.
+- **DAG** (reusable `workflow_call` jobs):
+
+| Job | Workflow file |
+|-----|----------------|
+| Lint (ktlint + detekt + Android Lint) | `android-job-lint.yml` |
+| Security (Semgrep, TruffleHog, Snyk) | `android-job-security.yml` |
+| Debug **APK** artifact | `android-job-debug-apk.yml` |
+| Unit tests + **JaCoCo** line coverage gate | `android-job-test.yml` |
+| **bundleRelease** AAB (push to `main`/`master` or manual dispatch) | `android-release.yml` |
+
+- **Runner**: **`ubuntu-latest`** + **`actions/setup-java@v4`** (Temurin **17**) + **`android-actions/setup-android@v3`** in each job that builds.
+- **App**: Gradle root **`settings.gradle.kts`**, module **`app/`**, **`applicationId`** **`com.codeandtheory.pipelinegeneric`** (see **`app/build.gradle.kts`**).
+
+## Debug APK artifact — `.github/workflows/android-job-debug-apk.yml`
+
+- **`./gradlew assembleDebug`**.
+- **Artifact**: `app/build/outputs/apk/debug/app-debug.apk` (default upload name **`PipelineGenericAndroid-debug-apk`**).
+
+## Tests & coverage — `.github/workflows/android-job-test.yml`
+
+- **`./gradlew testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification`** with **`-PcoverageLineMinimum=<fraction>`** from **`coverage_threshold_percent`** (default **80** → `0.8`).
+- **JaCoCo** excludes **`MainActivity`** classes from the gate so Compose UI does not dominate the ratio; tune in **`app/build.gradle.kts`** if your app module differs.
+
+## Release AAB — `.github/workflows/android-release.yml`
+
+- **`./gradlew bundleRelease`** → **`app/build/outputs/bundle/release/app-release.aab`**.
+- **Template signing**: `release` uses the **debug keystore** in Gradle so CI does not require keystore secrets. Replace with a real release config before Play Console upload.
+
+## Security job — `.github/workflows/android-job-security.yml`
+
+- **Semgrep** with repo configs under **`.semgrep/`** (`mobile.yml`, `ci.yml`, `sentinel.yml`). **TruffleHog** on repo. **Snyk** runs when **`SNYK_TOKEN`** is set (`snyk test --all-projects`).
+
+## Lint job — `.github/workflows/android-job-lint.yml`
+
+- **`ktlintCheck`**, **`detekt`** (config **`config/detekt/detekt.yml`**), **`lintDebug`**.
+
+## Code health — `.github/workflows/android-code-health.yml`
+
+- **detekt** XML copied to **`Reports/detekt.xml`**; **`.github/scripts/`** → **`Reports/*.md`**; artifact **`android-code-health-reports`**.
+
+## CodeQL — `.github/workflows/codeql-android.yml`
+
+- Push/PR to **`main`** and **`master`** + weekly **`cron`**.
+- **`languages: java`**, explicit **`./gradlew assembleDebug`** (not autobuild-only) so the Android project is compiled.
+
+## Dependabot — `.github/dependabot.yml`
+
+- Weekly **`github-actions`** and **`gradle`** at repo root (`directory: /`).
+
+## Operations
+
+- Keep **JDK version** and **`setup-android`** usage aligned across workflows.
+- **`hashFiles(...)`** in caches should reference real paths (`**/*.gradle.kts`, **`gradle-wrapper.properties`**, optional **`libs.versions.toml`**).
+
+## Template reuse (another Android app)
+
+Replace **all** template identifiers together:
+
+- **`com.codeandtheory.pipelinegeneric`**, **`PipelineGenericAndroid`**, artifact names **`PipelineGenericAndroid-*`**, **`app/`** layout if you rename the module.
+- **Entry prompts:** **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** or **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`**. **Human steps:** **`SETUP_ANDROID_DEVOPS_KIT.md`**. **Routing:** **`CURSOR_ANDROID_DEVOPS_REUSE.md`**.
+- **Semgrep:** copy **`.semgrep/`** with workflows.
+- Keep the **DAG** unless the target cannot run unit tests—then document the change.
