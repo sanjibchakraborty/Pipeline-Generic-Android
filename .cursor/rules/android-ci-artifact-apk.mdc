@@ -11,7 +11,7 @@ alwaysApply: false
 
 ## Steps
 
-1. Download the workflow artifact (e.g. **`PipelineGenericAndroid-debug-apk`**) and unzip.
+1. Download the workflow artifact (e.g. **`android-debug-apk`** if you built with **`android-job-debug-apk.yml`**) and unzip.
 2. Confirm the file path ends in **`.apk`** (e.g. **`app-debug.apk`**).
 3. Start an emulator (**Android Studio → Device Manager**) or connect a device; verify:
 
@@ -33,6 +33,6 @@ alwaysApply: false
 - **INSTALL_FAILED** — API level of device/emulator should be **≥ `minSdk`** from **`defaultConfig`**.
 - **device offline** — unlock the device, accept USB debugging, or cold-boot the emulator.
 
-## Release AAB
+## Release APK / AAB
 
-The **AAB** from **`PipelineGenericAndroid-release-aab`** is for **Play Console** or **`bundletool`**, not direct **`adb install`**. Use **`bundletool build-apks`** + **`install-apks`** if you need to sideload from a bundle locally.
+Stock CI here produces a **release APK** artifact (**`android-release-apk`**). If your pipeline uploads an **AAB** instead, use **Play Console** or **`bundletool`** (`build-apks` + `install-apks`)—AABs are not installed directly with **`adb install`**.

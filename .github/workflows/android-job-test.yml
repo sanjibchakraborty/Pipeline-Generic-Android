@@ -34,11 +34,12 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # Default sample app: debug unit tests + JaCoCo report + coverage gate (see app/build.gradle.kts).
       - name: Unit tests + JaCoCo report + coverage gate
         env:
           COVERAGE_THRESHOLD_PERCENT: ${{ inputs.coverage_threshold_percent }}
         run: |
           set -euo pipefail
-          dec="$(python3 -c "print(float('${COVERAGE_THRESHOLD_PERCENT}') / 100.0)")"
-          ./gradlew --no-daemon testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification \
-            -PcoverageLineMinimum="${dec}"
+          pct="${COVERAGE_THRESHOLD_PERCENT:-80}"
+          frac=$(awk -v p="$pct" 'BEGIN { printf "%.2f", p / 100 }')
+          ./gradlew --no-daemon testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification "-PcoverageLineMinimum=$frac"

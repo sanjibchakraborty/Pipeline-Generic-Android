@@ -1,14 +1,13 @@
-name: Android — bundle (release)
+name: Android — release APK
 
-# Release AAB uses the debug keystore in this template so CI can sign without secrets.
-# Replace with your release keystore and optional Play upload (see README).
+# Release APK uses the template signing (e.g. debug keystore) so CI can build without keystore secrets.
 
 on:
   workflow_call:
 
 jobs:
-  bundle-release:
-    name: Bundle release AAB (template uses debug signing)
+  dev-release-apk:
+    name: Assemble release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -32,12 +31,13 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      - name: Bundle release
-        run: ./gradlew --no-daemon bundleRelease
+      - name: Assemble release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Upload AAB artifact
+      - name: Upload release APK artifact
+        id: upload_dev_apk
         uses: actions/upload-artifact@v6
         with:
-          name: PipelineGenericAndroid-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          name: android-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

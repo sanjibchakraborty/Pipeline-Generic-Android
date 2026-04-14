@@ -1,0 +1,176 @@
+name: Internal release (with stakeholder notify on slack)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Git branch or ref to build (e.g. main, release/1.2)
+        required: true
+        type: string
+      release_notes:
+        description: Short notes for stakeholders (optional)
+        required: false
+        type: string
+      package_name:
+        description: Application ID (optional if repo variable ANDROID_PACKAGE_NAME is set)
+        required: false
+        type: string
+      gradle_task:
+        description: Gradle task that produces a signed release APK
+        required: false
+        default: assembleRelease
+        type: string
+      gradle_project_dir:
+        description: Directory containing gradlew (relative to repo root)
+        required: false
+        default: .
+        type: string
+      artifact_glob:
+        description: Glob for the signed APK under gradle_project_dir after the build
+        required: false
+        default: app/build/outputs/apk/release/*.apk
+        type: string
+      dry_run:
+        description: After build, only print artifact summary (skips Slack and Play upload)
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: internal-release-${{ github.repository }}-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE_NAME: ${{ inputs.package_name != '' && inputs.package_name || vars.ANDROID_PACKAGE_NAME }}
+      GRADLE_DIR: ${{ inputs.gradle_project_dir }}
+    steps:
+      - name: Validate configuration
+        run: |
+          if [ -z "$PACKAGE_NAME" ]; then
+            echo "::error::Set workflow input package_name or repository variable ANDROID_PACKAGE_NAME"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode release keystore
+        run: |
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+          chmod 600 "${RUNNER_TEMP}/release.keystore"
+
+      - name: Build signed release APK
+        working-directory: ${{ env.GRADLE_DIR }}
+        env:
+          CI_VERSION_CODE: ${{ github.run_number }}
+          RELEASE_KEYSTORE_PATH: ${{ format('{0}/release.keystore', runner.temp) }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew ${{ inputs.gradle_task }} --no-daemon --stacktrace
+
+      - name: Resolve APK and metadata
+        id: artifact
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: |
+          shopt -s nullglob
+          matches=( ${{ inputs.artifact_glob }} )
+          if [ ${#matches[@]} -eq 0 ]; then
+            echo "::error::No APK matched ${{ inputs.artifact_glob }} under ${{ env.GRADLE_DIR }}"
+            exit 1
+          fi
+          APK="${matches[0]}"
+          echo "artifact_path=$APK" >> "$GITHUB_OUTPUT"
+          echo "artifact_abs=$(pwd)/$APK" >> "$GITHUB_OUTPUT"
+          META_DIR=$(dirname "$APK")
+          if [ -f "$META_DIR/output-metadata.json" ]; then
+            echo "version_name=$(jq -r '.elements[0].versionName // empty' "$META_DIR/output-metadata.json")" >> "$GITHUB_OUTPUT"
+            echo "version_code=$(jq -r '.elements[0].versionCode // empty' "$META_DIR/output-metadata.json")" >> "$GITHUB_OUTPUT"
+          else
+            echo "version_name=" >> "$GITHUB_OUTPUT"
+            echo "version_code=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload APK to workflow artifacts
+        id: upload_apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk-${{ github.run_number }}
+          path: ${{ steps.artifact.outputs.artifact_abs }}
+          if-no-files-found: error
+
+      - name: Upload to Play Internal App Sharing
+        id: upload_play
+        if: ${{ !inputs.dry_run }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: ${{ steps.artifact.outputs.artifact_abs }}
+          track: internalsharing
+          status: completed
+
+      - name: Notify Slack (workflow webhook)
+        if: ${{ !inputs.dry_run && steps.upload_play.outcome == 'success' }}
+        env:
+          SLACK_TRIGGER_WEBHOOK_URL: ${{ secrets.SLACK_TRIGGER_WEBHOOK_URL }}
+          BUILD_ARTIFACT_NAME: signed-apk-${{ github.run_number }}
+          BUILD_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          BUILD_RELEASE_NOTES: ${{ inputs.release_notes }}
+          BUILD_INTERNAL_SHARING_URL: ${{ steps.upload_play.outputs.internalSharingDownloadUrl }}
+        run: bash "${GITHUB_WORKSPACE}/.github/scripts/notify_slack_workflow_webhook.sh"
+
+      # Resend email (optional): uncomment and set RESEND_API_KEY, EMAIL_FROM, STAKEHOLDER_EMAILS.
+      # - name: Send stakeholder summary email
+      #   if: ${{ !inputs.dry_run && success() }}
+      #   env:
+      #     RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      #     EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      #     STAKEHOLDER_EMAILS: ${{ secrets.STAKEHOLDER_EMAILS }}
+      #     EMAIL_SUBJECT: "${{ format('Internal build: {0} @ {1}', env.PACKAGE_NAME, github.run_number) }}"
+      #     BUILD_VERSION_NAME: ${{ steps.artifact.outputs.version_name }}
+      #     BUILD_VERSION_CODE: ${{ steps.artifact.outputs.version_code }}
+      #     BUILD_BRANCH: ${{ inputs.branch }}
+      #     BUILD_SHA: ${{ github.sha }}
+      #     BUILD_RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+      #     BUILD_ARTIFACT_NAME: signed-apk-${{ github.run_number }}
+      #     BUILD_RELEASE_NOTES: ${{ inputs.release_notes }}
+      #     BUILD_PACKAGE_NAME: ${{ env.PACKAGE_NAME }}
+      #     BUILD_INTERNAL_SHARING_URL: ${{ steps.upload_play.outputs.internalSharingDownloadUrl }}
+      #   run: |
+      #     if [ -z "${RESEND_API_KEY:-}" ]; then
+      #       echo "::notice::Skipping email: RESEND_API_KEY secret is not set."
+      #       exit 0
+      #     fi
+      #     python3 "${GITHUB_WORKSPACE}/.github/scripts/send_resend_summary.py"
+
+      - name: Build summary
+        if: ${{ !inputs.dry_run && success() }}
+        run: |
+          echo "APK built at ${{ steps.artifact.outputs.artifact_abs }}"
+          echo "version_name=${{ steps.artifact.outputs.version_name }}"
+          echo "version_code=${{ steps.artifact.outputs.version_code }}"
+          echo "Download: this run's Artifacts → signed-apk-${{ github.run_number }} (ZIP contains the APK)."
+
+      - name: Dry run summary
+        if: ${{ inputs.dry_run && success() }}
+        run: |
+          echo "Dry run: APK built at ${{ steps.artifact.outputs.artifact_abs }}"
+          echo "version_name=${{ steps.artifact.outputs.version_name }}"
+          echo "version_code=${{ steps.artifact.outputs.version_code }}"
+          echo "Download: this run's Artifacts → signed-apk-${{ github.run_number }} (ZIP contains the APK)."

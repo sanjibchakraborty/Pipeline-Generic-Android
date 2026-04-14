@@ -4,40 +4,136 @@ name: Android CI/CD
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, development]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, development]
   workflow_dispatch:
+    inputs:
+      run_internal_release_only:
+        description: >
+          If true, only run the internal signed-release path (APK → artifact, Play Internal Sharing, Slack).
+          If false, run the normal CI DAG (lint, security, tests, optional release APK on main/master/development; PRs also build signed release APK).
+        required: false
+        default: false
+        type: boolean
+      branch:
+        description: Git branch or ref for internal release (e.g. main, release/1.2)
+        required: false
+        default: ""
+        type: string
+      release_notes:
+        description: Short notes for stakeholders (internal release; optional)
+        required: false
+        default: ""
+        type: string
+      package_name:
+        description: Application ID (optional if repo variable ANDROID_PACKAGE_NAME is set)
+        required: false
+        default: ""
+        type: string
+      gradle_task:
+        description: Gradle task that produces a signed release APK
+        required: false
+        default: assembleRelease
+        type: string
+      gradle_project_dir:
+        description: Directory containing gradlew (relative to repo root)
+        required: false
+        default: "."
+        type: string
+      artifact_glob:
+        description: Glob for the signed APK under gradle_project_dir after the build
+        required: false
+        default: app/build/outputs/apk/release/*.apk
+        type: string
+      dry_run:
+        description: After build, only print artifact summary (skips Slack and Play upload)
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: android-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Push / PR / normal manual run: full CI. Manual with run_internal_release_only: skip these.
   lint-and-format:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.run_internal_release_only }}
     uses: ./.github/workflows/android-job-lint.yml
+    secrets: inherit
 
   security-sast-and-deps:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.run_internal_release_only }}
     uses: ./.github/workflows/android-job-security.yml
     secrets: inherit
 
-  debug-apk:
-    needs: [lint-and-format, security-sast-and-deps]
-    uses: ./.github/workflows/android-job-debug-apk.yml
-
   test-and-coverage:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.run_internal_release_only }}
     needs: [lint-and-format, security-sast-and-deps]
     uses: ./.github/workflows/android-job-test.yml
+    secrets: inherit
     with:
       coverage_threshold_percent: "80"
 
-  bundle-release:
+  # release APK artifact (GitHub Actions artifact only; no Play / Slack in this job).
+  # On PRs targeting main/master/development, runs after lint/security/tests so signed-internal-release can depend on it (unsigned/skeleton-signed release APK before release-keystore build).
+  release-apk:
     if: |
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+      (github.event_name != 'workflow_dispatch' || !inputs.run_internal_release_only) &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && (
+         github.ref == 'refs/heads/main' ||
+         github.ref == 'refs/heads/master' ||
+         github.ref == 'refs/heads/development'
+       )) ||
+       (github.event_name == 'pull_request' && (
+         github.base_ref == 'main' ||
+         github.base_ref == 'master' ||
+         github.base_ref == 'development'
+       )))
     needs:
       - lint-and-format
       - security-sast-and-deps
       - test-and-coverage
-      - debug-apk
     uses: ./.github/workflows/android-release.yml
+    secrets: inherit
+
+  # Signed release APK (release keystore) → artifact; Play + Slack only when upload_to_play and ISS upload succeed (see reusable workflow).
+  # PR (same-repo, base main/master/development): runs after release-apk. Fork PRs skip (no secrets).
+  # Manual "internal release only" skips CI; merge-to-default-branch path is handled by signed-internal-release-manual (see that job).
+  signed-internal-release:
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.base_ref == 'main' || github.base_ref == 'master' || github.base_ref == 'development') }}
+    needs:
+      - lint-and-format
+      - security-sast-and-deps
+      - test-and-coverage
+      - release-apk
+    uses: ./.github/workflows/android-job-internal-release.yml
+    secrets: inherit
+    with:
+      branch: ${{ github.sha }}
+      release_notes: "${{ format('PR #{0}', github.event.pull_request.number) }}"
+      upload_to_play: false
+      dry_run: false
+
+  # Signed release + artifact (+ Play when configured): (1) workflow_dispatch with internal-only, or (2) push to main/master/development after merge.
+  # needs release-apk: on merge wait for green assemble; on internal-only dispatch release-apk is skipped — `always()` + result == skipped allows this job to run.
+  signed-internal-release-manual:
+    needs: [release-apk]
+    if: |
+      always() && (
+        (github.event_name == 'workflow_dispatch' && inputs.run_internal_release_only && needs.release-apk.result == 'skipped') ||
+        (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && needs.release-apk.result == 'success')
+      )
+    uses: ./.github/workflows/android-job-internal-release.yml
+    secrets: inherit
+    with:
+      branch: ${{ github.event_name == 'push' && github.sha || (inputs.branch != '' && inputs.branch || github.ref_name) }}
+      release_notes: ${{ github.event_name == 'push' && format('Merge to {0} — {1}', github.ref_name, github.sha) || inputs.release_notes }}
+      package_name: ${{ inputs.package_name }}
+      gradle_task: ${{ github.event_name == 'workflow_dispatch' && inputs.gradle_task || 'assembleRelease' }}
+      gradle_project_dir: ${{ github.event_name == 'workflow_dispatch' && inputs.gradle_project_dir || '.' }}
+      artifact_glob: ${{ github.event_name == 'workflow_dispatch' && inputs.artifact_glob || 'app/build/outputs/apk/release/*.apk' }}
+      upload_to_play: true
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}

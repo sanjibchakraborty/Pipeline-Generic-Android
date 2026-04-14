@@ -1,0 +1,164 @@
+# Signed release APK → GitHub artifact, optional Play Internal App Sharing, Slack only after successful ISS upload.
+# Invoked from android.yml (manual internal release, or PR path after CI).
+
+name: Android — internal signed release
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: Git branch or ref to build
+        required: true
+        type: string
+      release_notes:
+        required: false
+        type: string
+        default: ""
+      package_name:
+        required: false
+        type: string
+        default: ""
+      gradle_task:
+        required: false
+        type: string
+        default: assembleRelease
+      gradle_project_dir:
+        required: false
+        type: string
+        default: "."
+      artifact_glob:
+        required: false
+        type: string
+        default: app/build/outputs/apk/release/*.apk
+      dry_run:
+        required: false
+        type: boolean
+        default: false
+      upload_to_play:
+        description: Upload APK to Play Internal App Sharing (requires PLAY_SERVICE_ACCOUNT_JSON)
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE_NAME: ${{ inputs.package_name != '' && inputs.package_name || vars.ANDROID_PACKAGE_NAME }}
+      GRADLE_DIR: ${{ inputs.gradle_project_dir }}
+    steps:
+      - name: Validate configuration
+        run: |
+          if [ -z "$PACKAGE_NAME" ]; then
+            echo "::error::Set workflow input package_name or repository variable ANDROID_PACKAGE_NAME"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Decode release keystore
+        run: |
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+          chmod 600 "${RUNNER_TEMP}/release.keystore"
+
+      - name: Build signed release APK
+        working-directory: ${{ env.GRADLE_DIR }}
+        env:
+          CI_VERSION_CODE: ${{ github.run_number }}
+          RELEASE_KEYSTORE_PATH: ${{ format('{0}/release.keystore', runner.temp) }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew ${{ inputs.gradle_task }} --no-daemon --stacktrace
+
+      - name: Resolve APK and metadata
+        id: artifact
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: |
+          shopt -s nullglob
+          matches=( ${{ inputs.artifact_glob }} )
+          if [ ${#matches[@]} -eq 0 ]; then
+            echo "::error::No APK matched ${{ inputs.artifact_glob }} under ${{ env.GRADLE_DIR }}"
+            exit 1
+          fi
+          APK="${matches[0]}"
+          echo "artifact_path=$APK" >> "$GITHUB_OUTPUT"
+          echo "artifact_abs=$(pwd)/$APK" >> "$GITHUB_OUTPUT"
+          META_DIR=$(dirname "$APK")
+          if [ -f "$META_DIR/output-metadata.json" ]; then
+            echo "version_name=$(jq -r '.elements[0].versionName // empty' "$META_DIR/output-metadata.json")" >> "$GITHUB_OUTPUT"
+            echo "version_code=$(jq -r '.elements[0].versionCode // empty' "$META_DIR/output-metadata.json")" >> "$GITHUB_OUTPUT"
+          else
+            echo "version_name=" >> "$GITHUB_OUTPUT"
+            echo "version_code=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload APK to workflow artifacts
+        id: upload_apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk-${{ github.run_number }}
+          path: ${{ steps.artifact.outputs.artifact_abs }}
+          if-no-files-found: error
+
+      - name: Upload to Play Internal App Sharing
+        id: upload_play
+        if: ${{ !inputs.dry_run && inputs.upload_to_play }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: ${{ steps.artifact.outputs.artifact_abs }}
+          track: internalsharing
+          status: completed
+
+      - name: Notify Slack (workflow webhook)
+        if: ${{ !inputs.dry_run && inputs.upload_to_play && steps.upload_play.outcome == 'success' }}
+        env:
+          SLACK_TRIGGER_WEBHOOK_URL: ${{ secrets.SLACK_TRIGGER_WEBHOOK_URL }}
+          BUILD_ARTIFACT_NAME: signed-apk-${{ github.run_number }}
+          BUILD_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          BUILD_RELEASE_NOTES: ${{ inputs.release_notes }}
+          BUILD_INTERNAL_SHARING_URL: ${{ steps.upload_play.outputs.internalSharingDownloadUrl }}
+        run: bash "${GITHUB_WORKSPACE}/.github/scripts/notify_slack_workflow_webhook.sh"
+
+      - name: Build summary
+        if: ${{ !inputs.dry_run && success() }}
+        run: |
+          echo "APK built at ${{ steps.artifact.outputs.artifact_abs }}"
+          echo "version_name=${{ steps.artifact.outputs.version_name }}"
+          echo "version_code=${{ steps.artifact.outputs.version_code }}"
+          echo "Download: this run's Artifacts → signed-apk-${{ github.run_number }} (ZIP contains the APK)."
+
+      - name: Dry run summary
+        if: ${{ inputs.dry_run && success() }}
+        run: |
+          echo "Dry run: APK built at ${{ steps.artifact.outputs.artifact_abs }}"
+          echo "version_name=${{ steps.artifact.outputs.version_name }}"
+          echo "version_code=${{ steps.artifact.outputs.version_code }}"
+          echo "Download: this run's Artifacts → signed-apk-${{ github.run_number }} (ZIP contains the APK)."

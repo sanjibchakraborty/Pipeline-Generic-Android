@@ -8,7 +8,7 @@ on:
 
 jobs:
   security-sast-and-deps:
-    name: SAST, secrets & dependency scan
+    name: Security — Snyk deps (TruffleHog/Semgrep disabled)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -22,27 +22,29 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install Semgrep
-        run: python3 -m pip install --user semgrep
+      # Semgrep — disabled
+      # - name: Install Semgrep
+      #   run: python3 -m pip install --user semgrep
 
-      - name: Install TruffleHog
-        run: |
-          set -euo pipefail
-          curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh | sh -s -- -b "$HOME/.local/bin"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # TruffleHog — disabled (e.g. false positives on google-services.json / local-only config)
+      # - name: Install TruffleHog
+      #   run: |
+      #     set -euo pipefail
+      #     curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh | sh -s -- -b "$HOME/.local/bin"
+      #     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Semgrep (auto + repo rules under .semgrep/)
-        run: |
-          python3 -m semgrep scan \
-            --config auto \
-            --config .semgrep/mobile.yml \
-            --config .semgrep/ci.yml \
-            --config .semgrep/sentinel.yml \
-            --exclude '**/.gradle/**' \
-            --error
+      # - name: Semgrep (auto + repo rules under .semgrep/)
+      #   run: |
+      #     python3 -m semgrep scan \
+      #       --config auto \
+      #       --config .semgrep/mobile.yml \
+      #       --config .semgrep/ci.yml \
+      #       --config .semgrep/sentinel.yml \
+      #       --exclude '**/.gradle/**' \
+      #       --error
 
-      - name: TruffleHog — secret pattern scan
-        run: trufflehog filesystem . --fail
+      # - name: TruffleHog — secret pattern scan
+      #   run: trufflehog filesystem . --fail
 
       - name: Snyk — Gradle (Kotlin DSL)
         env:

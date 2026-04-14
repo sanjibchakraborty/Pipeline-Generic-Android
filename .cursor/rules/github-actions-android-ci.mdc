@@ -1,5 +1,5 @@
 ---
-description: GitHub Actions for Android — this repo’s reusable workflows, CI DAG, APK/AAB artifacts, code health, CodeQL
+description: GitHub Actions for Android — this repo’s reusable workflows, CI DAG, APK artifacts, code health, CodeQL
 globs: .github/workflows/**/*.yml,.github/dependabot.yml
 alwaysApply: false
 ---
@@ -10,42 +10,45 @@ Canonical paths are under **`.github/workflows/`**.
 
 ## Orchestrator — `.github/workflows/android.yml`
 
-- **Triggers**: `push` / `pull_request` to **`main`** and **`master`**; **`workflow_dispatch`**.
+- **Triggers**: `push` / `pull_request` to **`main`**, **`master`**, and **`development`**; **`workflow_dispatch`** (including internal-release-only mode).
 - **DAG** (reusable `workflow_call` jobs):
 
 | Job | Workflow file |
 |-----|----------------|
 | Lint (ktlint + detekt + Android Lint) | `android-job-lint.yml` |
-| Security (Semgrep, TruffleHog, Snyk) | `android-job-security.yml` |
-| Debug **APK** artifact | `android-job-debug-apk.yml` |
+| Security / deps | `android-job-security.yml` |
 | Unit tests + **JaCoCo** line coverage gate | `android-job-test.yml` |
-| **bundleRelease** AAB (push to `main`/`master` or manual dispatch) | `android-release.yml` |
+| **Release APK** on qualifying branches / PRs | `android-release.yml` |
+| Signed internal release (PR + manual / merge paths) | `android-job-internal-release.yml` |
 
-- **Runner**: **`ubuntu-latest`** + **`actions/setup-java@v4`** (Temurin **17**) + **`android-actions/setup-android@v3`** in each job that builds.
-- **App**: Gradle root **`settings.gradle.kts`**, module **`app/`**, **`applicationId`** **`com.codeandtheory.pipelinegeneric`** (see **`app/build.gradle.kts`**).
+- **Optional reusable**: **`android-job-debug-apk.yml`** builds **`:app:assembleDebug`** and uploads **`android-debug-apk`**; stock **`android.yml`** does not call it—add a job if you want a Debug APK on every CI run.
+
+- **Runner**: **`ubuntu-latest`** + **`actions/setup-java@v4`** (Temurin **17**) + **`android-actions/setup-android@v3`** in jobs that compile Android.
+
+- **Sample app**: Gradle root **`settings.gradle.kts`**, module **`app/`**, **`applicationId`** **`com.codeandtheory.pipelinegeneric`** (see **`app/build.gradle.kts`**).
 
 ## Debug APK artifact — `.github/workflows/android-job-debug-apk.yml`
 
-- **`./gradlew assembleDebug`**.
-- **Artifact**: `app/build/outputs/apk/debug/app-debug.apk` (default upload name **`PipelineGenericAndroid-debug-apk`**).
+- **`./gradlew :app:assembleDebug`**.
+- **Artifact path**: `app/build/outputs/apk/debug/app-debug.apk` (default upload name **`android-debug-apk`**).
 
 ## Tests & coverage — `.github/workflows/android-job-test.yml`
 
-- **`./gradlew testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification`** with **`-PcoverageLineMinimum=<fraction>`** from **`coverage_threshold_percent`** (default **80** → `0.8`).
-- **JaCoCo** excludes **`MainActivity`** classes from the gate so Compose UI does not dominate the ratio; tune in **`app/build.gradle.kts`** if your app module differs.
+- **`./gradlew testDebugUnitTest jacocoTestReport jacocoTestCoverageVerification`** with **`-PcoverageLineMinimum=<fraction>`** derived from **`coverage_threshold_percent`** (default **80** → `0.80`).
+- **JaCoCo** excludes **`MainActivity`** classes from the gate in **`app/build.gradle.kts`**; tune if your launcher class differs.
 
-## Release AAB — `.github/workflows/android-release.yml`
+## Release APK — `.github/workflows/android-release.yml`
 
-- **`./gradlew bundleRelease`** → **`app/build/outputs/bundle/release/app-release.aab`**.
-- **Template signing**: `release` uses the **debug keystore** in Gradle so CI does not require keystore secrets. Replace with a real release config before Play Console upload.
+- **`./gradlew :app:assembleRelease`** → **`app/build/outputs/apk/release/*.apk`** (artifact **`android-release-apk`**).
+- **Template signing**: `release` uses the **debug keystore** in this sample so CI does not require keystore secrets. Replace with a real release config before Play Console upload.
 
 ## Security job — `.github/workflows/android-job-security.yml`
 
-- **Semgrep** with repo configs under **`.semgrep/`** (`mobile.yml`, `ci.yml`, `sentinel.yml`). **TruffleHog** on repo. **Snyk** runs when **`SNYK_TOKEN`** is set (`snyk test --all-projects`).
+- **Snyk** runs when **`SNYK_TOKEN`** is set (`snyk test --all-projects`). Semgrep / TruffleHog may be disabled in the workflow file—read it before assuming they run.
 
 ## Lint job — `.github/workflows/android-job-lint.yml`
 
-- **`ktlintCheck`**, **`detekt`** (config **`config/detekt/detekt.yml`**), **`lintDebug`**.
+- **`ktlintCheck`**, **`:app:detekt`** (config **`config/detekt/detekt.yml`**), **`:app:lintDebug`**, then **`.github/scripts/lint_error_threshold_check.py`** when enabled.
 
 ## Code health — `.github/workflows/android-code-health.yml`
 
@@ -54,7 +57,7 @@ Canonical paths are under **`.github/workflows/`**.
 ## CodeQL — `.github/workflows/codeql-android.yml`
 
 - Push/PR to **`main`** and **`master`** + weekly **`cron`**.
-- **`languages: java`**, explicit **`./gradlew assembleDebug`** (not autobuild-only) so the Android project is compiled.
+- **`languages: java`**, explicit **`:app:assembleDebug`** (not autobuild-only) so the Android project is compiled.
 
 ## Dependabot — `.github/dependabot.yml`
 
@@ -67,9 +70,10 @@ Canonical paths are under **`.github/workflows/`**.
 
 ## Template reuse (another Android app)
 
-Replace **all** template identifiers together:
+Replace **identifiers and Gradle wiring** together:
 
-- **`com.codeandtheory.pipelinegeneric`**, **`PipelineGenericAndroid`**, artifact names **`PipelineGenericAndroid-*`**, **`app/`** layout if you rename the module.
+- **`com.codeandtheory.pipelinegeneric`**, **`app/`** module path, flavor dimensions (if you use **`dev`** / **`qa`** etc.), and default **`assemble*`** / **`lint*`** / **`test*`** tasks.
+- **CI artifact names** default to **`android-debug-apk`** and **`android-release-apk`**; rename in **`android-job-debug-apk.yml`** / **`android-release.yml`** if you want product-specific labels.
 - **Entry prompts:** **`CURSOR_ANDROID_DEVOPS_BOOTSTRAP_PROMPT.txt`** or **`CURSOR_ANDROID_DEVOPS_APPLY_TEMPLATE_PROMPT.txt`**. **Human steps:** **`SETUP_ANDROID_DEVOPS_KIT.md`**. **Routing:** **`CURSOR_ANDROID_DEVOPS_REUSE.md`**.
-- **Semgrep:** copy **`.semgrep/`** with workflows.
+- **Semgrep:** copy **`.semgrep/`** if you enable Semgrep in **`android-job-security.yml`**.
 - Keep the **DAG** unless the target cannot run unit tests—then document the change.

@@ -46,7 +46,7 @@ jobs:
         run: |
           set +e
           mkdir -p Reports
-          ./gradlew --no-daemon detekt
+          ./gradlew --no-daemon :app:detekt
           echo $? > Reports/detekt.exit
           set -e
           if [ -f app/build/reports/detekt/detekt.xml ]; then

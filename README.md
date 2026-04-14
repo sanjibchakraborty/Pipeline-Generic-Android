@@ -1,12 +1,12 @@
 # Pipeline-Generic-Android
 
-Sample Android app (**PipelineGenericAndroid**) with GitHub Actions CI/CD aligned to the **Pipeline-Generic** iOS template: reusable jobs, Debug **APK** artifact, unit tests with a **JaCoCo** line-coverage gate, **release AAB** on `main`/`master`, **detekt** / **ktlint** / Android Lint, **CodeQL**, and **Semgrep**-based security scanning.
+Sample Android app (**PipelineGenericAndroid**) with GitHub Actions CI/CD aligned to the **Pipeline-Generic** iOS template: reusable jobs, optional **Debug APK** reusable workflow, unit tests with a **JaCoCo** line-coverage gate, **release APK** artifact on qualifying branches, **detekt** / **ktlint** / Android Lint, **CodeQL**, and dependency scanning (**Snyk** when configured).
 
 ## App
 
 - **Package / applicationId:** `com.codeandtheory.pipelinegeneric`
 - **UI:** Jetpack Compose (“Hello, world!”), mirroring the iOS SwiftUI sample.
-- **Release signing (template):** the `release` build type uses the **debug keystore** so CI can produce a signed **AAB** without repository secrets. Replace with your release keystore before publishing to Play.
+- **Release signing (template):** the `release` build type uses the **debug keystore** so CI can produce a signed **APK** without repository secrets. Replace with your release keystore before publishing to Play.
 
 ## Template reuse (Cursor + other repos)
 
@@ -23,9 +23,10 @@ Sample Android app (**PipelineGenericAndroid**) with GitHub Actions CI/CD aligne
 
 | Workflow | When | What |
 |----------|------|------|
-| [Android CI/CD](.github/workflows/android.yml) | `push` / `pull_request` to **`main`** or **`master`**; **`workflow_dispatch`** | **ktlint** + **detekt** + **Android Lint** → security (Semgrep, TruffleHog, Snyk) → in **parallel**: **Debug APK** + unit tests (**JaCoCo** line coverage ≥ configurable threshold, default **80%** on non-UI sources) → **bundleRelease** on **`main`/`master`** push or manual dispatch |
+| [Android CI/CD](.github/workflows/android.yml) | `push` / `pull_request` to **`main`**, **`master`**, or **`development`**; **`workflow_dispatch`** | **ktlint** + **detekt** + **Android Lint** → security (**Snyk** when `SNYK_TOKEN` is set) → unit tests (**JaCoCo** line coverage gate, default **80%**) → **release APK** (`assembleRelease`) on **`main`/`master`/`development`** pushes and qualifying PRs; internal signed-release paths reuse the same artifact defaults |
+| [Internal release](.github/workflows/internal-release.yml) | **`workflow_dispatch`** only | Signed **dev release APK** (keystore from secrets) → workflow **artifact** → optional **Play Internal App Sharing** → optional **Slack** (workflow webhook) |
 | [Android code health](.github/workflows/android-code-health.yml) | Same branches | **detekt** XML + tech-debt + heuristic security reports → artifact **`android-code-health-reports`** |
-| [CodeQL Android](.github/workflows/codeql-android.yml) | `main` / `master` push & PR; **weekly** Monday 06:00 UTC | Java/Kotlin analysis after `assembleDebug` |
+| [CodeQL Android](.github/workflows/codeql-android.yml) | `main` / `master` push & PR; **weekly** Monday 06:00 UTC | Java/Kotlin analysis after `:app:assembleDebug` |
 | [Dependabot](.github/dependabot.yml) | Weekly | PRs for **GitHub Actions** and **Gradle** |
 
 ### Reusable workflows (`workflow_call`)
@@ -34,13 +35,37 @@ Invoked from [`.github/workflows/android.yml`](.github/workflows/android.yml):
 
 | File | Role |
 |------|------|
-| [`android-job-lint.yml`](.github/workflows/android-job-lint.yml) | **ktlintCheck**, **detekt**, **lintDebug** |
-| [`android-job-security.yml`](.github/workflows/android-job-security.yml) | Semgrep, TruffleHog, Snyk |
-| [`android-job-debug-apk.yml`](.github/workflows/android-job-debug-apk.yml) | **assembleDebug** → artifact `PipelineGenericAndroid-debug-apk` |
-| [`android-job-test.yml`](.github/workflows/android-job-test.yml) | **testDebugUnitTest** + **JaCoCo** report + **jacocoTestCoverageVerification** |
-| [`android-release.yml`](.github/workflows/android-release.yml) | **bundleRelease** → artifact `PipelineGenericAndroid-release-aab` |
+| [`android-job-lint.yml`](.github/workflows/android-job-lint.yml) | **ktlintCheck**, **detekt**, **`:app:lintDebug`** |
+| [`android-job-security.yml`](.github/workflows/android-job-security.yml) | **Snyk** when configured (see workflow; Semgrep/TruffleHog may be disabled) |
+| [`android-job-debug-apk.yml`](.github/workflows/android-job-debug-apk.yml) | Reusable **`workflow_call`**: **`:app:assembleDebug`** → default artifact **`android-debug-apk`** (not wired into stock `android.yml`; add a job if you want Debug APKs on every run) |
+| [`android-job-test.yml`](.github/workflows/android-job-test.yml) | **`testDebugUnitTest`** + **`jacocoTestReport`** + **`jacocoTestCoverageVerification`** |
+| [`android-release.yml`](.github/workflows/android-release.yml) | **`:app:assembleRelease`** → artifact **`android-release-apk`** |
+| [`android-job-internal-release.yml`](.github/workflows/android-job-internal-release.yml) | Same job graph as [`internal-release.yml`](.github/workflows/internal-release.yml), exposed as **`workflow_call`** (e.g. from `android.yml`) |
 
 ## Repository secrets
+
+### Internal release — [`.github/workflows/internal-release.yml`](.github/workflows/internal-release.yml)
+
+Configure these under **Settings → Secrets and variables → Actions** in the app repository (not in this template repo unless you run the workflow here).
+
+**Repository variable (optional):** `ANDROID_PACKAGE_NAME` — application ID used for Play upload. You can omit it if you always pass **`package_name`** when dispatching the workflow.
+
+| Secret | Required | Purpose |
+|--------|----------|---------|
+| `RELEASE_KEYSTORE_BASE64` | Yes (for signed build) | Base64-encoded release **`.keystore`** / **`.jks`** file; decoded on the runner before Gradle runs |
+| `RELEASE_KEYSTORE_PASSWORD` | Yes | Keystore password |
+| `RELEASE_KEY_ALIAS` | Yes | Signing key alias |
+| `RELEASE_KEY_PASSWORD` | Yes | Key password (often same as keystore password) |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Yes when not using **`dry_run`** | Google Play service account JSON (plain text) for **Internal App Sharing** upload via `r0adkll/upload-google-play` |
+| `SLACK_TRIGGER_WEBHOOK_URL` | No | Slack **Workflow Builder** trigger URL; if unset, `.github/scripts/notify_slack_workflow_webhook.sh` logs a notice and skips (include that script when you merge workflows from this template) |
+
+With **`dry_run`** enabled, the workflow still builds and uploads the APK as a workflow artifact but **skips** Play upload and Slack notification, so **`PLAY_SERVICE_ACCOUNT_JSON`** is not required for that path.
+
+Gradle expects the signing env vars shown in the workflow (`RELEASE_KEYSTORE_PATH`, etc.); align **`gradle_task`** / **`artifact_glob`** with your project if they differ from the defaults.
+
+Optional stakeholder email (commented in the workflow): **`RESEND_API_KEY`**, **`STAKEHOLDER_EMAILS`**, plus repository variable **`EMAIL_FROM`** — enable the step in YAML before using.
+
+[`android-job-internal-release.yml`](.github/workflows/android-job-internal-release.yml) (called from [`android.yml`](.github/workflows/android.yml) for PR / manual internal-release paths) uses the **same** secrets and variable.
 
 ### Optional — Snyk
 
@@ -50,9 +75,9 @@ Invoked from [`.github/workflows/android.yml`](.github/workflows/android.yml):
 
 Without **`SNYK_TOKEN`**, the Snyk step is skipped (notice in the job log).
 
-### Play Console (not wired in YAML)
+### Play Console (main CI vs internal release)
 
-Publishing to Google Play requires a release keystore, Play App Signing, and a service account or upload action. This template only uploads the **AAB** as a workflow artifact; add your preferred Play upload step when you are ready.
+The default **Android CI** workflow uploads a **release APK** as a workflow artifact on qualifying branches. **[`internal-release.yml`](.github/workflows/internal-release.yml)** can additionally publish a signed **APK** to **Play Internal App Sharing** when **`PLAY_SERVICE_ACCOUNT_JSON`** is set and **`dry_run`** is false.
 
 ### Code scanning
 

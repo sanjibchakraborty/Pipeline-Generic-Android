@@ -38,7 +38,7 @@ jobs:
           languages: java
 
       - name: Build (assembleDebug)
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Perform analysis
         uses: github/codeql-action/analyze@v3

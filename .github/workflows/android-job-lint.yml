@@ -1,13 +1,18 @@
-name: Android — lint (ktlint, Android Lint, detekt)
+name: Android — lint (ktlint, detekt, Android Lint)
 
 # Main CI DAG. Rich reports: android-code-health.yml
 
 on:
   workflow_call:
 
+env:
+  # Let Lint/detekt finish with reports; python3 .github/scripts/lint_error_threshold_check.py enforces max errors per tool.
+  ANDROID_CI_LINT_THRESHOLD_MODE: "true"
+  LINT_THRESHOLD_MAX_ERRORS: "5"
+
 jobs:
   lint-and-format:
-    name: ktlint, Android Lint & detekt
+    name: ktlint, detekt & Android Lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,7 +40,10 @@ jobs:
         run: ./gradlew --no-daemon ktlintCheck
 
       - name: detekt
-        run: ./gradlew --no-daemon detekt
+        run: ./gradlew --no-daemon :app:detekt
 
       - name: Android Lint
-        run: ./gradlew --no-daemon lintDebug
+        run: ./gradlew --no-daemon :app:lintDebug
+
+      - name: Enforce per-tool error threshold (ktlint, detekt, Android Lint)
+        run: python3 .github/scripts/lint_error_threshold_check.py

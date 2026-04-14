@@ -19,7 +19,7 @@ Agents must follow **`android-devops-remote-agent-must-push.mdc`**: if a URL is 
 | `.cursor/rules/*.mdc` | Cursor agent ordering, CI reference, Git bootstrap, APK artifact instructions |
 | `.github/workflows/android.yml` | Orchestrator (`workflow_call` to reusable jobs) |
 | `.github/workflows/android-job-*.yml` | Lint, security, Debug APK, tests + coverage |
-| `.github/workflows/android-release.yml` | `bundleRelease` + AAB artifact |
+| `.github/workflows/android-release.yml` | `assembleRelease` + release APK artifact |
 | `.github/workflows/android-code-health.yml` | Reports artifact |
 | `.github/workflows/codeql-android.yml` | CodeQL after `assembleDebug` |
 | `.github/dependabot.yml` | Weekly Actions + Gradle bumps |
@@ -36,7 +36,7 @@ Agents must follow **`android-devops-remote-agent-must-push.mdc`**: if a URL is 
 
 ## Placeholders to replace
 
-Workflows use **`com.codeandtheory.pipelinegeneric`**, artifact names **`PipelineGenericAndroid-*`**, and paths under **`app/`**. After copying, run discovery on **`app/build.gradle.kts`** and **`settings.gradle.kts`**, then align every reference (see **`github-actions-android-ci.mdc`**).
+Workflows default to **repo-neutral CI artifact names** (`android-debug-apk`, `android-release-apk`) and standard **debug/release** Gradle variants in this sample. Replace **`com.codeandtheory.pipelinegeneric`**, Gradle tasks, and APK glob paths after copying if your app uses different **`applicationId`**, flavors, or module layout (see **`github-actions-android-ci.mdc`**).
 
 ## Copy-paste prompts (short index)
 

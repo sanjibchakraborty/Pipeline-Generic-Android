@@ -14,7 +14,7 @@ Pre-check: Ensure **`.semgrep/`** is present at repo root (`mobile.yml`, `ci.yml
 
 2) Discovery — Read `settings.gradle.kts` (or `settings.gradle`) and `app/build.gradle.kts` (or the primary module’s Gradle file). Record: **`applicationId`**, **`namespace`**, module directory (usually **`app`**), **`minSdk`**, Kotlin source roots, main launcher activity class name (for JaCoCo excludes if it is not **`MainActivity`**).
 
-3) `android.yml` + reusable jobs — Replace every **`com.codeandtheory.pipelinegeneric`** string and **`PipelineGenericAndroid-*`** artifact name with this app’s real ids and naming. Align **`hashFiles(...)`** globs to our Gradle layout. Files to update together:
+3) `android.yml` + reusable jobs — Replace **`com.codeandtheory.pipelinegeneric`** and align Gradle tasks/paths to this app’s flavors and module layout (defaults assume **debug/release** and **`android-debug-apk` / `android-release-apk`** artifact labels). Align **`hashFiles(...)`** globs to our Gradle layout. Files to update together:
    - `.github/workflows/android.yml` (inputs to `workflow_call` jobs if any)
    - `.github/workflows/android-job-lint.yml`
    - `.github/workflows/android-job-debug-apk.yml` (artifact name, APK path if module not `app`)
@@ -37,7 +37,7 @@ END BOOTSTRAP
 OPTIONAL — If the agent stopped early, copy from NEXT LINE through "END CONTINUE"
 ================================================================================
 
-Continue Android DevOps bootstrap. Re-read `app/build.gradle.kts` and verify all **`com.codeandtheory.pipelinegeneric`** / **`PipelineGenericAndroid`** placeholders in workflows and scripts. Confirm every `.cursor/rules/*.mdc` is present. Say what you changed if tests are skipped or CI is build-only.
+Continue Android DevOps bootstrap. Re-read `app/build.gradle.kts` and verify **`com.codeandtheory.pipelinegeneric`**, Gradle variant names, and workflow artifact labels in workflows and scripts. Confirm every `.cursor/rules/*.mdc` is present. Say what you changed if tests are skipped or CI is build-only.
 
 END CONTINUE
 

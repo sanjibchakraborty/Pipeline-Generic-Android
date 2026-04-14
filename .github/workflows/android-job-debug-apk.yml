@@ -8,7 +8,7 @@ on:
       artifact_name:
         type: string
         description: upload-artifact name
-        default: PipelineGenericAndroid-debug-apk
+        default: android-debug-apk
 
 jobs:
   debug-apk:
@@ -36,8 +36,8 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      - name: Assemble Debug
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Assemble Debug (dev flavor)
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v6
